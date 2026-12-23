@@ -1,0 +1,343 @@
+{
+  "name": "Agentes 2 - Seguimiento a talleres",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9,15 * * 1-6"
+            }
+          ]
+        }
+      },
+      "id": "d9979fc4-7f3f-43fb-afd0-935d357ced2b",
+      "name": "Cada día 9h y 15h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Config",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "22daa6cb-be67-4f53-960e-b2185c4a1a48",
+      "name": "Leer config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        300
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Lotes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "a8de83c1-6a50-4f93-b288-f6b1888373c8",
+      "name": "Leer lotes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        300
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Talleres",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "3b72bcbc-2b7e-48d9-a097-3fd7a77234f1",
+      "name": "Leer talleres",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        300
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = {};\nfor (const r of $('Leer config').all()) {\n  if (r.json.clave) cfg[String(r.json.clave).trim()] = String(r.json.valor ?? '').trim();\n}\nconst digits = s => String(s || '').replace(/\\D/g, '');\nconst last8 = s => digits(s).slice(-8);\nconst TZ = 'America/Sao_Paulo';\n\nconst talleres = {};\nfor (const r of $('Leer talleres').all()) if (r.json.taller_id) talleres[String(r.json.taller_id).trim()] = r.json;\nconst ahora = $now.setZone(TZ);\nconst hoyDT = ahora.startOf('day');\nconst hoy = hoyDT.toFormat('yyyy-MM-dd');\nconst manana = ahora.hour < 12;                     // corrida de la mañana\nconst freq = Number(cfg.frecuencia_seguimiento_dias || 2);\nconst maxIns = Number(cfg.max_insistencias || 2);\nconst avisoAtraso = Number(cfg.aviso_atraso_dias || 1);\nconst empresa = cfg.empresa_nombre || 'nossa empresa';\nconst dueno = digits(cfg.dueno_whatsapp);\nconst prueba = String(cfg.modo_prueba || 'si').trim().toLowerCase() !== 'no';\nconst fecha = s => { const t = String(s || '').trim().slice(0, 10); if (!t) return null; const d = DateTime.fromISO(t, { zone: TZ }); return d.isValid ? d.startOf('day') : null; };\nconst fmt = d => d ? d.toFormat('dd/MM') : '';\n\nconst mensajes = [], updates = [], pendientes = [];\nlet n = 0;\nconst pend = (tipo, codigo, texto) => pendientes.push({ id: 'S' + ahora.toFormat('yyMMddHHmm') + '-' + (n++), fecha: ahora.toFormat('yyyy-MM-dd HH:mm'), para: 'dueno', tipo, codigo, texto, estado: 'abierto' });\n\nfor (const it of $('Leer lotes').all()) {\n  const l = it.json;\n  const estado = String(l.estado || '').trim().toLowerCase();\n  if (!l.codigo || !['enviado', 'en costura'].includes(estado)) continue;\n  const t = talleres[String(l.taller_id || '').trim()];\n  const prod = [l.producto, l.color, l.talla].filter(Boolean).join(' ');\n  if (!t || !digits(t.whatsapp)) {\n    if (manana) pend('dato_faltante', l.codigo, `Lote ${l.codigo} (${prod}): no tiene taller con WhatsApp en la hoja Talleres. ¿En qué taller está?`);\n    continue;\n  }\n  const cercana = String(t.relacion_cercana || '').toLowerCase() === 'si';\n  const oi = `Oi, ${t.nombre}! Aqui é o assistente da ${empresa}.`;\n  const sinResp = Number(l.seguimientos_sin_respuesta || 0);\n  const ult = fecha(l.ultimo_seguimiento);\n  const dias = ult ? Math.round(hoyDT.diff(ult, 'days').days) : 999;\n  const prom = fecha(l.fecha_prometida);\n  const faltan = prom ? Math.round(prom.diff(hoyDT, 'days').days) : null;\n\n  // 1) No responde: avisar al dueño una sola vez\n  if (sinResp >= maxIns) {\n    if (sinResp === maxIns) {\n      pend(cercana ? 'info' : 'pide_decision', l.codigo, `${t.nombre} no responde el seguimiento del lote ${l.codigo} (${prod}) después de ${maxIns} intentos. ¿Quieres hablar tú con el taller?`);\n      updates.push({ codigo: l.codigo, seguimientos_sin_respuesta: maxIns + 1 });\n    }\n    continue;\n  }\n\n  let texto = null;\n  if (sinResp > 0 && dias === 0 && !manana) {\n    texto = `${oi}\\nConseguiu ver a mensagem sobre o lote ${l.codigo} (${prod})? Quando puder, me responde por favor. Obrigado!`;\n  } else if (estado === 'enviado' && !String(l.conteo_taller_recibir || '').trim() && (dias >= 1 || !ult) && manana) {\n    texto = `${oi}\\nVocês receberam o lote ${l.codigo} (${prod})? Quantas peças chegaram e para qual dia fica pronto?`;\n  } else if (faltan !== null && faltan < 0 && manana && dias >= 1) {\n    texto = cercana\n      ? `${oi}\\nTudo bem? Como está o lote ${l.codigo} (${prod})? Para qual dia acha que fica pronto?`\n      : `${oi}\\nO lote ${l.codigo} (${prod}) estava combinado para ${fmt(prom)}. Quantas peças já estão prontas e qual é a nova data de entrega?`;\n    if (-faltan === avisoAtraso) pend('info', l.codigo, `Lote ${l.codigo} (${prod}) en ${t.nombre}: ${-faltan} día(s) de atraso (prometido ${fmt(prom)}).`);\n  } else if (faltan === 1 && manana && dias >= 1) {\n    texto = `${oi}\\nLembrete: amanhã (${fmt(prom)}) é a data combinada para o lote ${l.codigo} (${prod}). Continua tudo certo?`;\n  } else if (dias >= freq && manana) {\n    texto = `${oi}\\nComo está o lote ${l.codigo} (${prod})? Quantas peças já estão prontas, quantas faltam e a entrega continua para ${prom ? fmt(prom) : 'a data combinada'}?`;\n  }\n  if (!texto) continue;\n\n  if (prueba && dueno) {\n    mensajes.push({ para: dueno, texto: `📝 BORRADOR de seguimiento para ${t.nombre}:\\n\\n${texto}\\n\\n(Modo prueba: no se envió al taller.)` });\n    updates.push({ codigo: l.codigo, ultimo_seguimiento: hoy });\n  } else {\n    mensajes.push({ para: digits(t.whatsapp), texto });\n    updates.push({ codigo: l.codigo, ultimo_seguimiento: hoy, seguimientos_sin_respuesta: sinResp + 1 });\n  }\n}\nreturn [{ json: { mensajes, updates, pendientes } }];"
+      },
+      "id": "53449eb4-6238-487c-8d2c-61da3d2cdb64",
+      "name": "Calcular seguimientos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.first().json.mensajes.map(m => ({ json: m }));"
+      },
+      "id": "a053f70b-865a-4a3a-b964-6e0e898fc5aa",
+      "name": "Separar mensajes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.first().json.updates.map(u => ({ json: u }));"
+      },
+      "id": "c05213c6-bd24-4bc6-a7ad-92b0649ce41e",
+      "name": "Separar actualizaciones",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.first().json.pendientes.map(p => ({ json: p }));"
+      },
+      "id": "10db8c0f-0c9b-4104-8950-0ff4acbd521a",
+      "name": "Separar pendientes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "PEGAR_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $json.para }}",
+        "textBody": "={{ $json.texto }}",
+        "additionalFields": {}
+      },
+      "id": "a4054def-d5ee-43e9-9109-47918d7b69de",
+      "name": "Enviar WhatsApp",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        1360,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Lotes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "codigo"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "d2674532-b5ad-4dcf-9b67-b5fd5ad9bc40",
+      "name": "Actualizar lotes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1360,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Pendientes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "d5887181-f230-498b-9ff5-376becf48630",
+      "name": "Guardar pendientes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1360,
+        460
+      ]
+    }
+  ],
+  "connections": {
+    "Cada día 9h y 15h": {
+      "main": [
+        [
+          {
+            "node": "Leer config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer config": {
+      "main": [
+        [
+          {
+            "node": "Leer lotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer lotes": {
+      "main": [
+        [
+          {
+            "node": "Leer talleres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer talleres": {
+      "main": [
+        [
+          {
+            "node": "Calcular seguimientos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular seguimientos": {
+      "main": [
+        [
+          {
+            "node": "Separar mensajes",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Separar actualizaciones",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Separar pendientes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar mensajes": {
+      "main": [
+        [
+          {
+            "node": "Enviar WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar actualizaciones": {
+      "main": [
+        [
+          {
+            "node": "Actualizar lotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar pendientes": {
+      "main": [
+        [
+          {
+            "node": "Guardar pendientes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

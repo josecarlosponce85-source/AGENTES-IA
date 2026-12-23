@@ -1,0 +1,382 @@
+{
+  "name": "Agentes 3 - Gerente: preguntas y resumen diario",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 8 * * 1-6"
+            }
+          ]
+        }
+      },
+      "id": "8867bb08-8d5a-4f4a-8832-664067753a50",
+      "name": "Cada día 8:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Config",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "5d31b088-cd36-4735-ae9e-f3c549c2880c",
+      "name": "Leer config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        220,
+        300
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Lotes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "89eb5073-a889-467d-b45c-e34acff70ca8",
+      "name": "Leer lotes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        300
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Talleres",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "14bdeaf5-d8a1-4529-84e5-aaa2f168a7f5",
+      "name": "Leer talleres",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        300
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Pendientes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "77a57d9d-a70a-4a93-a4ba-8672f4a7a6de",
+      "name": "Leer pendientes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        300
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Registro",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "cc836e6c-389c-4aab-aedf-639ebfddad3b",
+      "name": "Leer registro",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1100,
+        300
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = {};\nfor (const r of $('Leer config').all()) {\n  if (r.json.clave) cfg[String(r.json.clave).trim()] = String(r.json.valor ?? '').trim();\n}\nconst digits = s => String(s || '').replace(/\\D/g, '');\nconst last8 = s => digits(s).slice(-8);\nconst TZ = 'America/Sao_Paulo';\n\nconst ahora = $now.setZone(TZ);\nconst hoyDT = ahora.startOf('day');\nconst fecha = s => { const t = String(s || '').trim().slice(0, 10); if (!t) return null; const d = DateTime.fromISO(t, { zone: TZ }); return d.isValid ? d.startOf('day') : null; };\nconst num = v => { const n = Number(String(v ?? '').replace(',', '.')); return isNaN(n) ? 0 : n; };\nconst talleres = {};\nfor (const r of $('Leer talleres').all()) if (r.json.taller_id) talleres[String(r.json.taller_id).trim()] = r.json;\n\nconst ORDEN = ['decidido', 'cortado', 'enviado', 'en costura', 'terminado', 'recibido', 'terminación interna', 'en stock'];\nconst REQ = { 'cortado': ['cantidad_cortada', 'taller_id'], 'enviado': ['fecha_enviado'], 'en costura': ['conteo_taller_recibir', 'fecha_prometida'], 'terminado': ['piezas_terminadas'], 'recibido': ['recibido_confirmado'] };\n\nconst porEstado = {}, faltantes = [], atrasados = [], liberar = [], diferencias = [];\nfor (const it of $('Leer lotes').all()) {\n  const l = it.json; if (!l.codigo) continue;\n  const e = String(l.estado || '').trim().toLowerCase();\n  porEstado[l.estado || 'sin estado'] = (porEstado[l.estado || 'sin estado'] || 0) + 1;\n  const t = talleres[String(l.taller_id || '').trim()] || {};\n  const base = { codigo: l.codigo, producto: [l.producto, l.color, l.talla].filter(Boolean).join(' '), taller: t.nombre || l.taller_id || '?', relacion_cercana: t.relacion_cercana || 'no' };\n  const idx = ORDEN.indexOf(e);\n  const falta = [];\n  for (const [est, campos] of Object.entries(REQ)) {\n    if (idx >= ORDEN.indexOf(est)) for (const c of campos) if (!String(l[c] ?? '').trim()) falta.push(c);\n  }\n  if (falta.length) faltantes.push({ ...base, estado: l.estado, faltan: falta });\n  const prom = fecha(l.fecha_prometida);\n  if (prom && idx >= 0 && idx < ORDEN.indexOf('terminado') && prom < hoyDT) atrasados.push({ ...base, prometido: prom.toFormat('yyyy-MM-dd'), dias_atraso: Math.round(hoyDT.diff(prom, 'days').days) });\n  const env = num(l.cantidad_cortada) || num(l.conteo_taller_recibir), term = num(l.piezas_terminadas);\n  const margen = num(cfg.margen_faltantes_pct || 1);\n  if (env && term && Math.abs(env - term) / env * 100 > margen) diferencias.push({ ...base, enviado: env, terminado: term, diferencia: env - term });\n  const pol = String(t.politica_pago || cfg.politica_pago_defecto || '').toUpperCase();\n  const rec = fecha(l.fecha_recibido);\n  const plazo = num(t.plazo_revision_dias || cfg.plazo_revision_dias_defecto || 7);\n  if (pol === 'B' && rec && num(l.monto_retenido) > 0 && rec.plus({ days: plazo }) <= hoyDT) liberar.push({ ...base, retenido: num(l.monto_retenido), recibido: rec.toFormat('yyyy-MM-dd') });\n}\n\nconst pendientes = $('Leer pendientes').all().map(r => r.json)\n  .filter(p => p.id && String(p.estado || '').toLowerCase() !== 'cerrado')\n  .map(p => { const f = fecha(p.fecha); return { id: p.id, tipo: p.tipo, codigo: p.codigo, texto: p.texto, dias_abierto: f ? Math.round(hoyDT.diff(f, 'days').days) : null }; });\n\nconst desde = ahora.minus({ days: 1 }).toFormat('yyyy-MM-dd HH:mm');\nconst autorizaciones = $('Leer registro').all().map(r => r.json)\n  .filter(r => String(r.tipo || '') === 'autorizacion' && String(r.fecha || '') >= desde)\n  .map(r => ({ fecha: r.fecha, codigo: r.codigo, quien: r.quien, detalle: r.detalle }));\n\nconst datos = { hoy: hoyDT.toFormat('yyyy-MM-dd'), empresa: cfg.empresa_nombre, dueno: cfg.dueno_nombre,\n  lotes_por_estado: porEstado, pendientes_abiertos: pendientes, lotes_con_datos_faltantes: faltantes,\n  lotes_atrasados: atrasados, diferencias_fuera_del_margen: diferencias, retenidos_para_liberar: liberar,\n  autorizaciones_ultimas_24h: autorizaciones };\nreturn [{ json: { prompt: 'DATOS DEL DÍA (JSON):\\n' + JSON.stringify(datos, null, 1),\n  dueno_whatsapp: digits(cfg.dueno_whatsapp), dueno_email: cfg.dueno_email || '' } }];"
+      },
+      "id": "b4fa00e4-e057-4e6e-b7ea-b1f570c30f58",
+      "name": "Armar datos del día",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}",
+        "options": {
+          "systemMessage": "Eres el agente GERENTE. Eres el único que habla con el dueño: juntas lo de todos los agentes, quitas lo repetido, agrupas lo del mismo lote o taller y lo ordenas por importancia. El dueño tiene poco tiempo: nada de relleno.\n\nRecibes en JSON: la fecha de hoy, la configuración, los pendientes abiertos, los lotes con datos faltantes, los lotes atrasados, los saldos retenidos que ya se pueden liberar y un resumen de los lotes por estado.\n\nTienes que producir DOS cosas:\n\n1) \"whatsapp\": UN solo mensaje para el dueño (en español), máximo unas 12 líneas, con:\n   - Primero lo urgente (si hay).\n   - Después las preguntas que necesitan respuesta, NUMERADAS, cada una cerrada y fácil de contestar en segundos (sí/no, un número u opciones). Ejemplo: \"1. Lote LOT-0003 (Rosa M, María): ¿cuántas piezas se cortaron? Responde solo el número.\"\n   - Agrupa: si hay varias cosas del mismo lote o taller, júntalas en un punto.\n   - Si un dato sigue sin respuesta de días anteriores, recuerda la consecuencia en pocas palabras (ej. \"sin este dato no puedo verificar si entregó completo\").\n   - Talleres de relación cercana: solo datos, sin opinar sobre la relación.\n   - Termina con: \"Responde con el número de la pregunta y tu respuesta.\"\n   - Si no hay nada pendiente ni urgente, manda un mensaje de 1 o 2 líneas con el estado general.\n\n2) \"email_asunto\" y \"email_html\": el resumen del día para el correo, en HTML simple (títulos h3, listas, una tabla chica si ayuda):\n   - Lotes por estado (cuántos en cada uno).\n   - Atrasos y faltantes.\n   - Pendientes abiertos y desde cuándo.\n   - Saldos retenidos que ya se pueden liberar (solo informar; el dueño decide).\n   - Autorizaciones registradas (si vienen en los datos).\n\nNunca inventes datos que no estén en el JSON. Nunca sugieras pagar algo marcado como pagado. No tomes decisiones del dueño: solo preguntas y propones.\n\nResponde SOLO con un JSON válido, sin texto antes ni después, sin ```:\n{ \"whatsapp\": \"...\", \"email_asunto\": \"...\", \"email_html\": \"...\" }\n",
+          "maxIterations": 10
+        }
+      },
+      "id": "ac1d3221-5634-46dd-a172-e6199f14ff7a",
+      "name": "Agente Gerente",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        1560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-sonnet-5-5"
+        },
+        "options": {
+          "maxTokensToSample": 3000,
+          "temperature": 0.2
+        }
+      },
+      "id": "0208dc28-e75d-415e-ac39-9f1dfe0e6716",
+      "name": "Claude",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [
+        1560,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = String($input.first().json.output || '');\nconst base = $('Armar datos del día').first().json;\nlet d = null;\nconst a = raw.indexOf('{'), b = raw.lastIndexOf('}');\nif (a >= 0 && b > a) { try { d = JSON.parse(raw.slice(a, b + 1)); } catch (e) {} }\nif (!d) d = { whatsapp: raw.slice(0, 1500), email_asunto: 'Resumen del día', email_html: '<pre>' + raw + '</pre>' };\nreturn [{ json: { para: base.dueno_whatsapp, texto: d.whatsapp || '', email: base.dueno_email,\n  email_asunto: d.email_asunto || 'Resumen del día', email_html: d.email_html || '' } }];"
+      },
+      "id": "1085cf1c-4621-4e7b-8b57-00a0dc622012",
+      "name": "Interpretar respuesta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "PEGAR_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $json.para }}",
+        "textBody": "={{ $json.texto }}",
+        "additionalFields": {}
+      },
+      "id": "eba87d3d-3d07-4c1e-a00d-43cc01e63a7e",
+      "name": "WhatsApp al dueño",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        2120,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.email_asunto }}",
+        "emailType": "html",
+        "message": "={{ $json.email_html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "e792b8cf-495a-40ce-ab63-01e85cd396af",
+      "name": "Correo resumen",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2120,
+        400
+      ]
+    }
+  ],
+  "connections": {
+    "Cada día 8:30": {
+      "main": [
+        [
+          {
+            "node": "Leer config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer config": {
+      "main": [
+        [
+          {
+            "node": "Leer lotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer lotes": {
+      "main": [
+        [
+          {
+            "node": "Leer talleres",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer talleres": {
+      "main": [
+        [
+          {
+            "node": "Leer pendientes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer pendientes": {
+      "main": [
+        [
+          {
+            "node": "Leer registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer registro": {
+      "main": [
+        [
+          {
+            "node": "Armar datos del día",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar datos del día": {
+      "main": [
+        [
+          {
+            "node": "Agente Gerente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agente Gerente": {
+      "main": [
+        [
+          {
+            "node": "Interpretar respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar respuesta": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp al dueño",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Correo resumen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agente Gerente",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
