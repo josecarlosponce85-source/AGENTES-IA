@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 """
-Prueba comparativa: el mismo agente (Gerente + Logística) con Claude y con Ollama.
+Prueba del agente (Gerente + Logística) con Claude.
 
-Corre los 10 casos de casos.json con las MISMAS instrucciones
-(agentes/prompt-gerente-logistica.txt) y cuenta cuántas verificaciones
-acierta cada modelo.
+Corre los 10 casos de casos.json con las instrucciones del agente
+(agentes/prompt-gerente-logistica.txt) y cuenta cuántas verificaciones acierta.
+Sirve para revisar que nada se rompa cada vez que cambian las reglas.
 
 Uso (desde la carpeta del repositorio):
-    python3 pruebas/comparar.py --ollama llama3.2
     python3 pruebas/comparar.py --claude claude-sonnet-5-5
-    python3 pruebas/comparar.py --ollama qwen2.5 --claude claude-sonnet-5-5
+    python3 pruebas/comparar.py --claude claude-haiku-5-5 --casos 1,5,9
 
-Claude necesita la variable ANTHROPIC_API_KEY (clave de console.anthropic.com).
-Ollama tiene que estar abierto en la misma computadora.
+Necesita la variable ANTHROPIC_API_KEY (clave de console.anthropic.com).
 
 Solo usa la librería estándar de Python (no hay que instalar nada).
 """
@@ -129,20 +127,6 @@ def armar_prompt(datos, caso, estado):
 
 
 # ------------------------------------------------------------------ llamar a los modelos
-def llamar_ollama(modelo, sistema, usuario, url="http://localhost:11434"):
-    cuerpo = {
-        "model": modelo,
-        "messages": [{"role": "system", "content": sistema}, {"role": "user", "content": usuario}],
-        "stream": False,
-        "format": "json",
-        "options": {"temperature": 0.2, "num_ctx": 16384},
-    }
-    req = urllib.request.Request(url.rstrip("/") + "/api/chat", data=json.dumps(cuerpo).encode("utf-8"),
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=900) as r:
-        return json.loads(r.read().decode("utf-8"))["message"]["content"]
-
-
 def llamar_claude(modelo, sistema, usuario):
     clave = os.environ.get("ANTHROPIC_API_KEY", "").strip()
     if not clave:
@@ -303,24 +287,20 @@ def resumen(todos):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Compara el agente con Claude y con Ollama.")
-    ap.add_argument("--ollama", help="modelo de Ollama, ej. llama3.2 o qwen2.5")
-    ap.add_argument("--ollama-url", default="http://localhost:11434")
-    ap.add_argument("--claude", help="modelo de Claude, ej. claude-sonnet-5-5")
+    ap = argparse.ArgumentParser(description="Prueba el agente con Claude.")
+    ap.add_argument("--claude", nargs="+", help="uno o más modelos de Claude, ej. claude-sonnet-5-5 claude-haiku-5-5")
     ap.add_argument("--casos", help="solo estos casos, ej. 1,5,9")
     a = ap.parse_args()
-    if not a.ollama and not a.claude:
-        ap.error("indica al menos --ollama o --claude")
+    if not a.claude:
+        ap.error("indica el modelo con --claude")
 
     datos = json.load(open(CASOS, encoding="utf-8"))
     sistema = open(PROMPT, encoding="utf-8").read() + NOTA_PRUEBA
     solo = [int(x) for x in a.casos.split(",")] if a.casos else None
 
     todos = {}
-    if a.claude:
-        todos["Claude " + a.claude] = correr("Claude " + a.claude, lambda s, u: llamar_claude(a.claude, s, u), datos, sistema, solo)
-    if a.ollama:
-        todos["Ollama " + a.ollama] = correr("Ollama " + a.ollama, lambda s, u: llamar_ollama(a.ollama, s, u, a.ollama_url), datos, sistema, solo)
+    for modelo in a.claude:
+        todos["Claude " + modelo] = correr("Claude " + modelo, lambda s, u, m=modelo: llamar_claude(m, s, u), datos, sistema, solo)
 
     tabla = resumen(todos)
     print("\n" + tabla)

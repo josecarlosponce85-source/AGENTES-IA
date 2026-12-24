@@ -9,7 +9,7 @@ Sistema de agentes de IA para automatizar negocios de moda y e-commerce: **SAC, 
 | `agentes/` | Definición de cada agente (qué hace, de dónde saca la información, límites, permisos) e instrucciones (prompts) de los agentes en n8n |
 | `n8n/` | Flujos de n8n listos para importar |
 | `base-de-datos/` | Base de datos en SQL (PostgreSQL / Supabase) y plantilla de Google Sheets |
-| `pruebas/` | Prueba comparativa Claude vs. Ollama: 10 casos reales y el programa que los corre (ver `pruebas/LEEME.md`) |
+| `pruebas/` | Prueba del agente con Claude: 10 casos reales y el programa que los revisa (ver `pruebas/LEEME.md`) |
 
 ## Estado
 
