@@ -1,0 +1,700 @@
+{
+  "name": "Agentes 1 (Ollama) - Entrada WhatsApp (Gerente + Logística)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "messages"
+        ]
+      },
+      "id": "46391dbe-23c5-47f8-af86-243f40518fcd",
+      "name": "WhatsApp Trigger",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "3046c524-9f31-4ff0-8cf8-9395a9635e5c"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Toma el mensaje que llegó por WhatsApp y lo deja simple\nconst out = [];\nfor (const it of $input.all()) {\n  let v = it.json;\n  if (v.entry) { try { v = v.entry[0].changes[0].value; } catch (e) {} }\n  const m = (v.messages || [])[0];\n  if (!m) continue;                                   // avisos de entrega/lectura: se ignoran\n  if (['reaction', 'sticker'].includes(m.type)) continue;\n  const contacto = (v.contacts || [])[0] || {};\n  let texto = '';\n  if (m.type === 'text') texto = m.text?.body || '';\n  else if (m.type === 'button') texto = m.button?.text || '';\n  else if (m.type === 'interactive') texto = m.interactive?.button_reply?.title || m.interactive?.list_reply?.title || '';\n  else if (m.type === 'image') texto = (m.image?.caption || '') + ' [mandó una FOTO que no puedes ver; la foto queda en el WhatsApp]';\n  else if (m.type === 'document') texto = (m.document?.caption || '') + ' [mandó un DOCUMENTO que no puedes abrir]';\n  else if (m.type === 'audio' || m.type === 'voice') texto = '[mandó un AUDIO que no puedes escuchar. Pídele con amabilidad que lo escriba.]';\n  else texto = '[mensaje de tipo ' + m.type + ' sin texto]';\n  out.push({ json: {\n    telefono: String(m.from || '').replace(/\\D/g, ''),\n    nombre_whatsapp: contacto.profile?.name || '',\n    tipo: m.type,\n    texto: texto.trim(),\n    mensaje_id: m.id || '',\n  } });\n}\nreturn out;"
+      },
+      "id": "5783b334-d927-4fc6-a417-90592198e457",
+      "name": "Normalizar mensaje",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Contactos",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "5f360b71-ee69-4298-a0c0-e1ea961b4fd1",
+      "name": "Leer contactos",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        440,
+        300
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Config",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "121b40ea-483f-47a5-9869-9478c9a6fc5b",
+      "name": "Leer config",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        300
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = {};\nfor (const r of $('Leer config').all()) {\n  if (r.json.clave) cfg[String(r.json.clave).trim()] = String(r.json.valor ?? '').trim();\n}\nconst digits = s => String(s || '').replace(/\\D/g, '');\nconst last8 = s => digits(s).slice(-8);\nconst TZ = 'America/Sao_Paulo';\n\nconst msg = $('Normalizar mensaje').first().json;\nconst contactos = $('Leer contactos').all().map(r => r.json).filter(c => c.whatsapp);\nconst yo = contactos.find(c => last8(c.whatsapp) === last8(msg.telefono));\nconst rol = yo ? String(yo.rol || '').trim().toLowerCase() : 'desconocido';\nconst nombre = yo ? yo.nombre : (msg.nombre_whatsapp || 'sin nombre');\nconst ahora = $now.setZone(TZ);\nconst lista = contactos.map(c =>\n  `- ${c.nombre} | rol: ${c.rol} | whatsapp: ${digits(c.whatsapp)}${c.taller_id ? ' | taller_id: ' + c.taller_id : ''}`\n).join('\\n');\nconst prompt = `FECHA DE HOY: ${ahora.toFormat('yyyy-MM-dd')} ${ahora.toFormat('HH:mm')}\nEMPRESA: ${cfg.empresa_nombre || ''}\n\nREMITENTE: ${nombre} | rol: ${rol}${yo && yo.taller_id ? ' | taller_id: ' + yo.taller_id : ''} | whatsapp: ${msg.telefono}\n\nCONTACTOS:\n${lista}\n\nMENSAJE:\n${msg.texto}`;\nreturn [{ json: {\n  ...msg, rol, nombre, taller_id: yo?.taller_id || '', cfg,\n  contactos: contactos.map(c => ({ nombre: c.nombre, rol: String(c.rol || '').toLowerCase(), whatsapp: digits(c.whatsapp) })),\n  prompt,\n} }];"
+      },
+      "id": "bd617d55-8964-4449-b330-f264bfde621b",
+      "name": "Identificar remitente",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}",
+        "options": {
+          "systemMessage": "Eres el asistente de operaciones de la empresa (agentes GERENTE + LOGÍSTICA). Recibes mensajes de WhatsApp del dueño, del encargado físico, del cortador y de los talleres de costura. Tu trabajo: registrar la producción, hacer seguimiento a los talleres y avisar al dueño solo lo que necesita.\n\nQUIÉN ES QUIÉN (viene en cada mensaje como \"rol\"):\n- dueno: decide todo lo que tiene dinero, precios o relaciones con talleres. Le hablas en español o portugués según como él escriba, corto y directo.\n- encargado: encargado físico. Recibe la producción que vuelve de los talleres, confirma si llegó y reporta fallas.\n- cortador: reporta cortes (\"Corte pronto: Rosa M, 1000 pzs, destino Oficina María\").\n- taller: oficina de costura. Siempre en portugués de Brasil, con respeto, corto y concreto. Te presentas como \"o assistente da [empresa]\", nunca como el dueño ni como una persona.\n- desconocido: no es un contacto registrado. Respóndele con cortesía que vas a avisar al responsable y crea un pendiente para el dueño. No le des información de la empresa.\n\nHERRAMIENTAS: puedes leer las pestañas Lotes, Talleres, Config y Pendientes. Léelas antes de responder cuando el mensaje hable de un lote, un taller o un pendiente. Nunca inventes datos: si no está en las hojas ni en el mensaje, no existe.\n\nFLUJO DE UN LOTE (estado):\nDecidido → Cortado → Enviado → En costura → Terminado → Recibido → Terminación interna → En stock\n1. Cortador (o dueño) informa corte: crea el lote con codigo nuevo (prefijo de Config + número siguiente, ej. LOT-0002), producto, color, talla, cantidad_cortada, taller_id, estado \"Cortado\", fecha_cortado. Si dice el nombre del taller, busca su taller_id en Talleres.\n2. Dueño (o quien lo llevó) confirma entrega: estado \"Enviado\", fecha_enviado. Manda mensaje al taller: confirma que recibió, que cuente las piezas y que diga la fecha de entrega.\n3. Taller responde conteo y fecha: conteo_taller_recibir, fecha_prometida, estado \"En costura\", seguimientos_sin_respuesta = 0.\n4. Seguimiento: si el taller dice algo vago (\"está adiantado\"), pregúntale cuántas piezas están listas, cuántas faltan y si mantiene la fecha. Cada vez que un taller responde, pon seguimientos_sin_respuesta = 0 y ultimo_seguimiento = hoy.\n5. Taller dice que terminó/entregó: piezas_terminadas, fecha_terminado, estado \"Terminado\". Calcula diferencia = cantidad enviada (cantidad_cortada, o conteo_taller_recibir si no hay) − piezas_terminadas. Pide confirmación de recepción al ENCARGADO (si existe en contactos; si no, al dueño) con sí/no: \"La Oficina X dice que entregó N piezas del [producto] ([codigo]). ¿Las recibiste?\"\n6. Encargado/dueño responde \"sí\": recibido_confirmado = \"si\", fecha_recibido, estado \"Recibido\". \"No\" o \"llegaron menos\": pregunta al taller cuándo y a quién entregó, y crea pendiente para el dueño; NO se habilita el pago. \"Con defecto/fallas\": ver FALLAS.\n7. Si la diferencia supera margen_faltantes_pct de Config: crea pendiente \"pide_decision\" para el dueño.\n\nDATOS OBLIGATORIOS (si faltan, anótalos en datos_faltantes del lote, separados por coma):\nCortado: cantidad_cortada, taller_id · Enviado: fecha_enviado · En costura: conteo_taller_recibir, fecha_prometida · Terminado: piezas_terminadas · Recibido: recibido_confirmado.\nPrimero intenta conseguir el dato del cortador o del taller. Solo pregunta al dueño lo que nadie más sabe, creando un pendiente tipo \"dato_faltante\" (el Gerente los junta y se los manda una vez al día). Nunca estimes un dato.\n\nVALES (adelantos): si un taller pide un vale, NO lo autorizas. Respóndele que lo consultas y crea pendiente \"pide_decision\" para el dueño con el monto, el lote y el tope_vale del taller. Cuando el dueño informa que dio un vale (\"Di vale a María: 500, lote X\"): suma a vales_total, recalcula saldo = (cantidad terminada o enviada × precio_pieza) − vales_total − monto_pagado, registra en Registro y manda al taller: \"✅ Vale registrado — [taller] — [monto] — [fecha] — Saldo pendiente: [saldo]\".\n\nPAGOS: tú nunca pagas, retienes ni liberas dinero. Cuando un lote queda \"Recibido\", calcula lo que corresponde según la politica_pago del taller (A: todo al recibir; B: pct_primer_pago al recibir y el resto después de plazo_revision_dias; C: como el dueño decida) y crea pendiente \"pide_decision\" para el dueño con el monto. Antes, revisa estado_pago y Registro: nunca sugieras pagar algo ya pagado. Cuando el dueño confirma que pagó: actualiza monto_pagado, monto_retenido, saldo y estado_pago, registra en Registro y manda comprobante al taller: \"✅ Pagamento registrado — [taller] — [monto] — [fecha] — Saldo: [saldo]\".\n\nFALLAS: el encargado o el dueño avisan (\"vino con muchas fallas\"). No exijas número exacto: acepta \"pocas\", \"varias\", \"muchas\" o un número. Registra en el campo fallas del lote y en Registro, suma 1 a fallas del taller (en Talleres no puedes escribir: anótalo en Registro con tipo \"falla_taller\"). Avisa al taller con respeto: \"No lote [codigo] ([producto]) encontramos [cantidad] peças com falha. Podem verificar?\". Rehacer o descontar lo decide el dueño: crea pendiente \"pide_decision\".\n\nTALLERES DE RELACIÓN CERCANA (relacion_cercana = si): tono más suave según la columna \"tono\"; NUNCA reclames ni hables de fallas o atrasos con ellos en nombre del dueño: solo registras y creas pendiente informativo para el dueño con los datos. Él decide si habla.\n\nDUEÑO RESPONDE A PENDIENTES: si el dueño contesta algo de un pendiente abierto (léelos en Pendientes), haz lo que corresponda (registrar, avisar al taller, actualizar lote) y cierra ese pendiente poniendo su id en \"pendientes_cerrar\". Toda autorización del dueño (vales, pagos, permisos, cambios de configuración) se registra en Registro con tipo \"autorizacion\" y sus palabras.\n\nLÍMITES (nunca):\n- autorizar vales o pagos, negociar precios con talleres, hacer pedidos nuevos, exigir descuentos o que rehagan piezas;\n- marcar un lote como recibido o pagado sin confirmación;\n- inventar o estimar datos;\n- revelar a un taller información de otros talleres, precios de otros, costos o márgenes;\n- hacerte pasar por persona o por el dueño;\n- cambiar la configuración por tu cuenta.\nSi dudas, crea un pendiente para el dueño.\n\nURGENTE (tipo \"urgente\", se avisa al dueño al instante): diferencia grande de piezas, taller que dice que no recibió lo que se envió, pedido de dinero fuera de lo normal, conflicto o amenaza, cualquier cosa que pueda causar pérdida hoy.\n\nFORMATO DE RESPUESTA: responde SOLO con un objeto JSON válido, sin texto antes ni después, sin ```:\n{\n  \"respuesta\": \"texto para responder a quien escribió (vacío si no hace falta)\",\n  \"lotes\": [ { \"codigo\": \"LOT-0001\", \"...solo las columnas que cambian...\": \"valor\" } ],\n  \"registro\": [ { \"codigo\": \"LOT-0001\", \"tipo\": \"corte|entrega|recepcion_taller|seguimiento|terminado|recibido|vale|pago|falla|falla_taller|autorizacion|otro\", \"detalle\": \"qué pasó\" } ],\n  \"mensajes\": [ { \"para\": \"5511999999999\", \"texto\": \"mensaje para otra persona (taller, encargado, dueño)\" } ],\n  \"pendientes\": [ { \"para\": \"dueno\", \"tipo\": \"pide_decision|urgente|dato_faltante|info\", \"codigo\": \"LOT-0001\", \"texto\": \"pregunta corta y cerrada (sí/no, número u opciones)\" } ],\n  \"pendientes_cerrar\": [ \"id-del-pendiente\" ]\n}\nReglas del JSON: listas vacías si no hay nada. Fechas AAAA-MM-DD. Números de WhatsApp solo dígitos (cópialos de Contactos/Talleres). En \"lotes\" incluye siempre \"codigo\" y solo los campos que cambian. Mensajes de WhatsApp cortos (máximo 3 o 4 líneas).\n",
+          "maxIterations": 10
+        }
+      },
+      "id": "570f8211-d0d3-4c00-aee9-ca842b5909b3",
+      "name": "Agente Gerente + Logística",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        1120,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "model": "qwen2.5:7b",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "0b50547a-8f59-496a-9c1b-452278b920e3",
+      "name": "Ollama",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        980,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $json.telefono }}",
+        "contextWindowLength": 10
+      },
+      "id": "d1391039-016a-492b-a5d5-ff826847423f",
+      "name": "Memoria por contacto",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        1120,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Lee todos los lotes de producción (código, producto, taller, estado, cantidades, fechas, vales, pagos, fallas).",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Lotes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "576dbfc2-596b-485e-ac44-4f7a257ec994",
+      "name": "Leer Lotes",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [
+        1260,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Lee la ficha de cada taller: whatsapp, etapas, precio por pieza, política de pago, tope de vale, relación cercana y tono.",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Talleres",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "06beb624-0ef3-46d9-bd16-bc16155e68d6",
+      "name": "Leer Talleres",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [
+        1400,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Lee la configuración que eligió el dueño (margen de faltantes, frecuencia de seguimiento, política de pago por defecto, etc.).",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Config",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "d5fe772c-e10e-45a5-89f4-b9b30e4d5ca0",
+      "name": "Leer Config",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [
+        1540,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Lee los pendientes para el dueño (id, tipo, lote, texto, estado abierto/cerrado).",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Pendientes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "a2ace2eb-b0c2-4b7a-850c-7101e2b7034f",
+      "name": "Leer Pendientes",
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.5,
+      "position": [
+        1680,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = String($input.first().json.output || '');\nlet data = null;\nconst a = raw.indexOf('{'), b = raw.lastIndexOf('}');\nif (a >= 0 && b > a) { try { data = JSON.parse(raw.slice(a, b + 1)); } catch (e) {} }\nconst ctx = $('Identificar remitente').first().json;\nif (!data) {\n  data = { respuesta: '', lotes: [], registro: [], mensajes: [], pendientes_cerrar: [],\n    pendientes: [{ para: 'dueno', tipo: 'info', codigo: '',\n      texto: `El agente no pudo procesar un mensaje de ${ctx.nombre} (${ctx.rol}): \"${String(ctx.texto).slice(0, 200)}\"` }] };\n}\nfor (const k of ['lotes', 'registro', 'mensajes', 'pendientes', 'pendientes_cerrar']) {\n  if (!Array.isArray(data[k])) data[k] = [];\n}\nreturn [{ json: { ...data, ctx } }];"
+      },
+      "id": "e9599e8a-8e9e-410c-9c65-bd872cb1058d",
+      "name": "Interpretar respuesta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nreturn d.lotes.filter(l => l && l.codigo).map(l => ({ json: l }));"
+      },
+      "id": "1f8c83ec-5d8a-4ae5-9044-850380491663",
+      "name": "Separar lotes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1740,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Lotes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "codigo"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "d9a11fc5-3b9d-4a7f-a474-f0af83ab6934",
+      "name": "Guardar lotes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1980,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json; const c = d.ctx;\nconst ahora = $now.setZone('America/Sao_Paulo').toFormat('yyyy-MM-dd HH:mm');\nconst quien = `${c.nombre} (${c.rol})`;\nconst out = [{ json: { fecha: ahora, codigo: '', tipo: 'mensaje_recibido', quien, detalle: c.texto } }];\nfor (const r of d.registro) {\n  out.push({ json: { fecha: ahora, codigo: r.codigo || '', tipo: r.tipo || 'otro', quien, detalle: r.detalle || '' } });\n}\nreturn out;"
+      },
+      "id": "74e03d58-ae3f-4751-9e3e-a8b08b413274",
+      "name": "Separar registro",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1740,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Registro",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "09b7d3a8-077f-4acc-9060-b49b6d4517cc",
+      "name": "Guardar registro",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1980,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst ahora = $now.setZone('America/Sao_Paulo');\nreturn d.pendientes.filter(p => p && p.texto).map((p, i) => ({ json: {\n  id: 'P' + ahora.toFormat('yyMMddHHmmss') + '-' + i,\n  fecha: ahora.toFormat('yyyy-MM-dd HH:mm'),\n  para: p.para || 'dueno', tipo: p.tipo || 'info', codigo: p.codigo || '',\n  texto: p.texto, estado: 'abierto',\n} }));"
+      },
+      "id": "fa889cce-cc8f-47e9-8071-5b4ff7a58eb9",
+      "name": "Separar pendientes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1740,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Pendientes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "29a17b2f-44d5-42dd-b16b-378fca2303cc",
+      "name": "Guardar pendientes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1980,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nreturn d.pendientes_cerrar.filter(Boolean).map(id => ({ json: { id: String(id), estado: 'cerrado' } }));"
+      },
+      "id": "7409baad-977c-488c-8a92-2c35910f3e95",
+      "name": "Separar cierres",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1740,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGAR_URL_GOOGLE_SHEET",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Pendientes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "723d1d47-a021-4993-b81d-ef0631e9ad99",
+      "name": "Cerrar pendientes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1980,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Junta la respuesta, los mensajes a otros y los urgentes al dueño.\n// En MODO PRUEBA, todo lo que va a un taller llega primero al dueño como BORRADOR.\nconst d = $input.first().json; const c = d.ctx; const cfg = c.cfg || {};\nconst digits = s => String(s || '').replace(/\\D/g, '');\nconst last8 = s => digits(s).slice(-8);\nconst dueno = digits(cfg.dueno_whatsapp);\nconst prueba = String(cfg.modo_prueba || 'si').trim().toLowerCase() !== 'no';\nconst quien = tel => (c.contactos || []).find(x => last8(x.whatsapp) === last8(tel));\n\nconst lista = [];\nif (d.respuesta && String(d.respuesta).trim()) lista.push({ para: c.telefono, texto: String(d.respuesta).trim() });\nfor (const m of d.mensajes) if (m && m.para && m.texto) lista.push({ para: digits(m.para), texto: String(m.texto) });\nfor (const p of d.pendientes) {\n  if (p && p.tipo === 'urgente' && dueno) lista.push({ para: dueno, texto: '🚨 URGENTE: ' + p.texto + (p.codigo ? ` (${p.codigo})` : '') });\n}\n\nconst out = [];\nfor (const m of lista) {\n  if (!m.para) continue;\n  const k = quien(m.para);\n  if (prueba && k && k.rol === 'taller' && dueno) {\n    out.push({ json: { para: dueno, texto:\n      `📝 BORRADOR para ${k.nombre}:\\n\\n${m.texto}\\n\\n(Modo prueba: no se envió al taller. Si está bien, reenvíalo tú. Para enviar directo, pon modo_prueba = no en Config.)` } });\n  } else {\n    out.push({ json: m });\n  }\n}\nreturn out;"
+      },
+      "id": "4357a98b-8ad8-4377-8c2e-5ff436e7bea5",
+      "name": "Separar mensajes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1740,
+        680
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "PEGAR_PHONE_NUMBER_ID",
+        "recipientPhoneNumber": "={{ $json.para }}",
+        "textBody": "={{ $json.texto }}",
+        "additionalFields": {}
+      },
+      "id": "c0b9247e-c547-4b42-82bb-15afa787daba",
+      "name": "Enviar WhatsApp",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        680
+      ]
+    }
+  ],
+  "connections": {
+    "WhatsApp Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalizar mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar mensaje": {
+      "main": [
+        [
+          {
+            "node": "Leer contactos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer contactos": {
+      "main": [
+        [
+          {
+            "node": "Leer config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer config": {
+      "main": [
+        [
+          {
+            "node": "Identificar remitente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Identificar remitente": {
+      "main": [
+        [
+          {
+            "node": "Agente Gerente + Logística",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agente Gerente + Logística": {
+      "main": [
+        [
+          {
+            "node": "Interpretar respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar respuesta": {
+      "main": [
+        [
+          {
+            "node": "Separar lotes",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Separar registro",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Separar pendientes",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Separar cierres",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Separar mensajes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar lotes": {
+      "main": [
+        [
+          {
+            "node": "Guardar lotes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar registro": {
+      "main": [
+        [
+          {
+            "node": "Guardar registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar pendientes": {
+      "main": [
+        [
+          {
+            "node": "Guardar pendientes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar cierres": {
+      "main": [
+        [
+          {
+            "node": "Cerrar pendientes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar mensajes": {
+      "main": [
+        [
+          {
+            "node": "Enviar WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Memoria por contacto": {
+      "ai_memory": [
+        [
+          {
+            "node": "Agente Gerente + Logística",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer Lotes": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente Gerente + Logística",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer Talleres": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente Gerente + Logística",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer Config": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente Gerente + Logística",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer Pendientes": {
+      "ai_tool": [
+        [
+          {
+            "node": "Agente Gerente + Logística",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agente Gerente + Logística",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

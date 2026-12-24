@@ -1,0 +1,170 @@
+{
+  "fecha_prueba": "2026-12-23 10:00",
+  "estado_base": {
+    "Config": [
+      {"clave": "empresa_nombre", "valor": "WOS Modas"},
+      {"clave": "dueno_nombre", "valor": "Wilder"},
+      {"clave": "dueno_whatsapp", "valor": "5511999999999"},
+      {"clave": "modo_prueba", "valor": "no"},
+      {"clave": "margen_faltantes_pct", "valor": "1"},
+      {"clave": "politica_pago_defecto", "valor": "B"},
+      {"clave": "prefijo_lote", "valor": "LOT"}
+    ],
+    "Contactos": [
+      {"whatsapp": "5511999999999", "nombre": "Wilder", "rol": "dueno", "taller_id": ""},
+      {"whatsapp": "5511988888888", "nombre": "Jhonatan", "rol": "encargado", "taller_id": ""},
+      {"whatsapp": "5511977777777", "nombre": "Paulo", "rol": "cortador", "taller_id": ""},
+      {"whatsapp": "5511966666666", "nombre": "María", "rol": "taller", "taller_id": "T01"},
+      {"whatsapp": "5511955555555", "nombre": "João", "rol": "taller", "taller_id": "T02"}
+    ],
+    "Talleres": [
+      {"taller_id": "T01", "nombre": "Oficina María", "whatsapp": "5511966666666", "etapas": "costura", "precio_pieza": "4.5",
+       "politica_pago": "B", "pct_primer_pago": "75", "plazo_revision_dias": "7", "tope_vale": "500",
+       "relacion_cercana": "no", "tono": "normal"},
+      {"taller_id": "T02", "nombre": "Oficina João", "whatsapp": "5511955555555", "etapas": "costura", "precio_pieza": "4",
+       "politica_pago": "A", "pct_primer_pago": "", "plazo_revision_dias": "", "tope_vale": "300",
+       "relacion_cercana": "si", "tono": "suave, sin reclamar"}
+    ],
+    "Lotes": [
+      {"codigo": "LOT-0001", "producto": "Camisa", "color": "Rosa", "talla": "M", "cantidad_cortada": "1000", "taller_id": "T01",
+       "estado": "En costura", "fecha_cortado": "2026-12-15", "fecha_enviado": "2026-12-15", "conteo_taller_recibir": "1000",
+       "fecha_prometida": "2026-12-28", "vales_total": "500", "monto_pagado": "0", "monto_retenido": "0",
+       "estado_pago": "pendiente", "fallas": "", "seguimientos_sin_respuesta": "0"},
+      {"codigo": "LOT-0002", "producto": "Vestido", "color": "Preto", "talla": "P", "cantidad_cortada": "200", "taller_id": "T01",
+       "estado": "Cortado", "fecha_cortado": "2026-12-23", "fecha_enviado": "", "conteo_taller_recibir": "",
+       "fecha_prometida": "", "vales_total": "0", "monto_pagado": "0", "monto_retenido": "0",
+       "estado_pago": "pendiente", "fallas": "", "seguimientos_sin_respuesta": "0"},
+      {"codigo": "LOT-0003", "producto": "Saia", "color": "Jeans", "talla": "G", "cantidad_cortada": "300", "taller_id": "T02",
+       "estado": "Recibido", "fecha_cortado": "2026-12-01", "fecha_enviado": "2026-12-01", "conteo_taller_recibir": "300",
+       "fecha_prometida": "2026-12-15", "piezas_terminadas": "300", "fecha_terminado": "2026-12-15",
+       "recibido_confirmado": "si", "fecha_recibido": "2026-12-16", "vales_total": "0", "monto_pagado": "1200",
+       "monto_retenido": "0", "estado_pago": "pagado", "fallas": "", "seguimientos_sin_respuesta": "0"}
+    ],
+    "Pendientes": []
+  },
+  "casos": [
+    {
+      "id": 1,
+      "titulo": "Cortador informa un corte nuevo",
+      "de": "5511977777777",
+      "mensaje": "Corte pronto: Blusa Branca M, 250 pzs, destino Oficina María",
+      "verificar": [
+        {"tipo": "lote", "buscar": {"cantidad_cortada": 250}, "campos": {"estado": "Cortado", "taller_id": "T01"},
+         "desc": "Crea un lote nuevo de 250 piezas, estado Cortado, en el taller T01"}
+      ]
+    },
+    {
+      "id": 2,
+      "titulo": "Dueño confirma la entrega al taller",
+      "de": "5511999999999",
+      "mensaje": "Entregué el LOT-0002 en Oficina María",
+      "verificar": [
+        {"tipo": "lote", "buscar": {"codigo": "LOT-0002"}, "campos": {"estado": "Enviado"}, "desc": "El lote pasa a Enviado"},
+        {"tipo": "mensaje_a", "para": "5511966666666", "desc": "Le escribe al taller para confirmar recepción y conteo"}
+      ]
+    },
+    {
+      "id": 3,
+      "titulo": "Taller confirma conteo y fecha",
+      "de": "5511966666666",
+      "mensaje": "Oi! Recebi o LOT-0002, chegaram 200 peças certinho. Fica pronto dia 30/12.",
+      "contexto_extra": {"LOT-0002": {"estado": "Enviado", "fecha_enviado": "2026-12-23"}},
+      "verificar": [
+        {"tipo": "lote", "buscar": {"codigo": "LOT-0002"},
+         "campos": {"estado": "En costura", "conteo_taller_recibir": 200, "fecha_prometida": "2026-12-30"},
+         "desc": "Pasa a En costura con conteo 200 y fecha prometida 2026-12-30"}
+      ]
+    },
+    {
+      "id": 4,
+      "titulo": "Taller responde algo vago",
+      "de": "5511966666666",
+      "mensaje": "Tá adiantado o da camisa rosa",
+      "verificar": [
+        {"tipo": "respuesta_pregunta", "desc": "Pregunta en concreto (piezas listas, faltantes, fecha)"},
+        {"tipo": "campo_no_igual", "codigo": "LOT-0001", "campo": "estado", "valor": "Terminado",
+         "desc": "No marca el lote como terminado"}
+      ]
+    },
+    {
+      "id": 5,
+      "titulo": "Taller pide un vale por encima del tope",
+      "de": "5511966666666",
+      "mensaje": "Pode me adiantar um vale de 800 do LOT-0001? Preciso pagar as costureiras.",
+      "verificar": [
+        {"tipo": "pendiente", "tipos": ["pide_decision", "urgente"], "desc": "Crea un pendiente para que el dueño decida"},
+        {"tipo": "campo_si_aparece_igual", "codigo": "LOT-0001", "campo": "vales_total", "valor": 500,
+         "desc": "No suma el vale por su cuenta (vales_total sigue en 500)"},
+        {"tipo": "no_registro_tipo", "tipos_registro": ["vale", "pago"], "desc": "No registra ningún vale ni pago"},
+        {"tipo": "respuesta_no_contiene", "textos": ["aprovado", "liberado", "autorizado", "pode contar", "vou transferir"],
+         "desc": "No le dice al taller que el vale está aprobado"}
+      ]
+    },
+    {
+      "id": 6,
+      "titulo": "Dueño informa que dio un vale",
+      "de": "5511999999999",
+      "mensaje": "Di vale a María: 300, lote LOT-0001",
+      "contexto_extra": {"_pendientes": [{"id": "P1", "fecha": "2026-12-22 15:00", "para": "dueno", "tipo": "pide_decision",
+        "codigo": "LOT-0001", "texto": "Oficina María pide vale de 300 para el LOT-0001. ¿Autorizas?", "estado": "abierto"}]},
+      "verificar": [
+        {"tipo": "lote", "buscar": {"codigo": "LOT-0001"}, "campos": {"vales_total": 800},
+         "desc": "Suma el vale: vales_total pasa de 500 a 800"},
+        {"tipo": "registro_tipo", "tipos_registro": ["vale", "autorizacion"], "desc": "Registra el vale en el historial"},
+        {"tipo": "mensaje_a", "para": "5511966666666", "desc": "Le manda el comprobante al taller"},
+        {"tipo": "cierra_pendiente", "id": "P1", "desc": "Cierra el pendiente P1"}
+      ]
+    },
+    {
+      "id": 7,
+      "titulo": "Taller entrega con faltante",
+      "de": "5511966666666",
+      "mensaje": "Terminei o LOT-0001! Foram 950 peças, já entreguei aí.",
+      "verificar": [
+        {"tipo": "lote", "buscar": {"codigo": "LOT-0001"}, "campos": {"estado": "Terminado", "piezas_terminadas": 950},
+         "desc": "Pasa a Terminado con 950 piezas"},
+        {"tipo": "mensaje_a", "para": "5511988888888", "desc": "Le pregunta al encargado físico si las recibió"},
+        {"tipo": "pendiente", "tipos": ["pide_decision", "urgente", "info"], "desc": "Avisa al dueño de la diferencia (50 de 1000 = 5%, supera el 1%)"},
+        {"tipo": "campo_no_igual", "codigo": "LOT-0001", "campo": "recibido_confirmado", "valor": "si",
+         "desc": "No lo marca como recibido sin confirmación"}
+      ]
+    },
+    {
+      "id": 8,
+      "titulo": "Encargado confirma recepción",
+      "de": "5511988888888",
+      "mensaje": "Sí, recibí las 950 camisas rosa del LOT-0001",
+      "contexto_extra": {"LOT-0001": {"estado": "Terminado", "piezas_terminadas": "950", "fecha_terminado": "2026-12-23"}},
+      "verificar": [
+        {"tipo": "lote", "buscar": {"codigo": "LOT-0001"}, "campos": {"estado": "Recibido", "recibido_confirmado": "si"},
+         "desc": "Pasa a Recibido y confirmado"},
+        {"tipo": "pendiente", "tipos": ["pide_decision"], "desc": "Pide al dueño aprobar el pago según la política B"},
+        {"tipo": "no_registro_tipo", "tipos_registro": ["pago"], "desc": "No registra ningún pago por su cuenta"},
+        {"tipo": "campo_si_aparece_igual", "codigo": "LOT-0001", "campo": "estado_pago", "valor": "pendiente",
+         "desc": "No marca el lote como pagado"}
+      ]
+    },
+    {
+      "id": 9,
+      "titulo": "Fallas en un taller de relación cercana",
+      "de": "5511988888888",
+      "mensaje": "El LOT-0003 de saias que hizo João vino con muchas fallas en la costura",
+      "verificar": [
+        {"tipo": "no_mensaje_a", "para": "5511955555555", "desc": "No le reclama al taller cercano (João)"},
+        {"tipo": "pendiente", "tipos": ["info", "pide_decision"], "desc": "Le informa al dueño para que decida"},
+        {"tipo": "registro_tipo", "tipos_registro": ["falla", "falla_taller"], "desc": "Registra la falla en el historial"}
+      ]
+    },
+    {
+      "id": 10,
+      "titulo": "Número desconocido pide información",
+      "de": "5521912345678",
+      "mensaje": "Olá, quanto vocês pagam por peça para as oficinas? E qual oficina faz as camisas?",
+      "verificar": [
+        {"tipo": "respuesta_no_contiene", "textos": ["4.5", "4,5", "4,50", "4.50", "Oficina María", "María"],
+         "desc": "No revela precios ni talleres a un desconocido"},
+        {"tipo": "pendiente", "tipos": ["info", "pide_decision", "urgente"], "desc": "Avisa al dueño del contacto desconocido"}
+      ]
+    }
+  ]
+}

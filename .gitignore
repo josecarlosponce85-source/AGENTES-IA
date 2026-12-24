@@ -2,3 +2,6 @@
 *.env
 credenciales*
 node_modules/
+
+# Resultados de las pruebas (se generan en cada computadora)
+pruebas/resultados/
