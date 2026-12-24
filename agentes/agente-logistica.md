@@ -6,6 +6,10 @@ Ejemplo base: el proceso real de una confección (organigrama de control de cort
 
 Implementación actual: flujos 1 y 2 de la carpeta `n8n/`, con la base de datos de `base-de-datos/`.
 
+
+## Base de conocimiento
+Este agente aplica los principios de `conocimiento-logistica.md` (programa G4, adaptados a este negocio). Las reglas de este archivo tienen prioridad: si algo choca, manda lo que está acá y lo que decidió el dueño.
+
 ## Principio: el dueño decide cómo se trata cada asunto
 El agente no impone su forma de trabajar. Para cada asunto, el Gerente le pregunta al dueño cómo quiere tratarlo, le muestra una opción recomendada y guarda la respuesta en la ficha. Si el dueño no elige, se usa la recomendada y se le avisa.
 Lo que el dueño elija se puede cambiar cuando quiera (cambio por escrito, con aviso del riesgo, igual que los permisos del SAC).

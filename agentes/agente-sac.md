@@ -3,6 +3,10 @@
 Parte del negocio de automatización con 5 agentes de IA: SAC, Logística, Marketing, Finanzas y Gerente.
 Los agentes los arma Jose Carlos. La información y las aprobaciones son siempre del dueño de cada negocio cliente.
 
+
+## Base de conocimiento
+Este agente aplica los principios de `conocimiento-sac.md` (programa G4, adaptados a este negocio). Las reglas de este archivo tienen prioridad: si algo choca, manda lo que está acá y lo que decidió el dueño.
+
 ## Regla general: el dueño solo habla con el Gerente
 Ningún agente le escribe directo al dueño. Todo pasa por el **Gerente IA**, para que el dueño no reciba información suelta de cada agente.
 - Agentes → Gerente: casos, alertas, pedidos de decisión, resúmenes.
