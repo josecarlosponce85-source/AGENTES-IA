@@ -15,6 +15,13 @@ Sistema de agentes de IA para automatizar negocios de moda y e-commerce: **SAC, 
 
 | Agente | Definición | Implementación |
 |---|---|---|
+| SAC | `agentes/agente-sac.md` | Pendiente |
+| Logística | `agentes/agente-logistica.md` | n8n v1 (flujos 1 y 2) |
+| Finanzas | `agentes/agente-finanzas.md` (borrador) | Pendiente |
+| Marketing | `agentes/agente-marketing.md` (borrador) | Pendiente |
+| Gerente | `agentes/agente-gerente.md` (borrador) | n8n v1 (flujos 1 y 3) |
+
+---|---|---|
 | Gerente | En los flujos | n8n v1 (flujos 1 y 3) |
 | Logística | `agentes/agente-logistica.md` | n8n v1 (flujos 1 y 2) |
 | SAC | `agentes/agente-sac.md` | Pendiente |
